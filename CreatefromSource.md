@@ -5,11 +5,12 @@
 - Linux
 - Rust 1.75 or newer (includes Cargo)
 - `xdg-utils` to open files with your desktop's default application
+- Ark to open ZIP, TAR, and other supported archives for extraction
 
 ## Build and run
 
 ```sh
-git clone https://github.com/Neptunium-Laboratory/Fold-CLI.git
+git clone https://github.com/Neptuniumnet/Fold-CLI.git
 cd Fold-CLI
 cargo build --release
 ./target/release/foldcli --help

@@ -149,7 +149,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
             query,
             matches,
             selected,
-        } => draw_search_results(f, app, query, matches, *selected, area, &g),
+            truncated,
+        } => draw_search_results(f, app, query, matches, *selected, *truncated, area, &g),
         Mode::TextViewer {
             title,
             lines,
@@ -158,6 +159,56 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Mode::ImageViewer { title, image } => draw_image_viewer(f, app, title, image, area, &g),
         Mode::Normal | Mode::Filter(_) => {}
     }
+    if let Some(status) = &app.status {
+        draw_notification(f, app, status, area, &g);
+    }
+}
+
+fn draw_notification(
+    f: &mut Frame,
+    app: &App,
+    status: &crate::app::Status,
+    area: Rect,
+    g: &Glyphs,
+) {
+    let t = &app.theme;
+    let color = match status.level {
+        Level::Info => t.info,
+        Level::Warn => t.warn,
+        Level::Error => t.error,
+    };
+    let width = area.width.saturating_sub(2).min(58);
+    if width < 12 || area.height < 4 {
+        return;
+    }
+    let height = 5.min(area.height.saturating_sub(1));
+    let rect = Rect::new(
+        area.right() - width - 1,
+        area.bottom() - height - 1,
+        width,
+        height,
+    );
+    let title = match status.level {
+        Level::Info => " INFO ",
+        Level::Warn => " WARNING ",
+        Level::Error => " ERROR ",
+    };
+    let block = Block::bordered()
+        .border_set(g.border)
+        .border_style(Style::new().fg(color))
+        .title(Line::styled(
+            title,
+            Style::new().fg(color).add_modifier(Modifier::BOLD),
+        ));
+    f.render_widget(Clear, rect);
+    let inner = block.inner(rect);
+    f.render_widget(block, rect);
+    f.render_widget(
+        Paragraph::new(sanitize(&status.text))
+            .style(Style::new().fg(t.fg))
+            .wrap(Wrap { trim: true }),
+        inner,
+    );
 }
 
 fn draw_content_search(f: &mut Frame, app: &App, input: &Input, area: Rect, g: &Glyphs) {
@@ -186,12 +237,19 @@ fn draw_search_results(
     query: &str,
     matches: &[ContentMatch],
     selected: usize,
+    truncated: bool,
     area: Rect,
     g: &Glyphs,
 ) {
     let t = &app.theme;
     let rect = centered(area, 84, area.height.saturating_sub(2).min(24));
-    let block = dialog_block(app, &format!(" Search results: {query} "), t.accent, g);
+    let suffix = if truncated { " (partial)" } else { "" };
+    let block = dialog_block(
+        app,
+        &format!(" Search results: {query}{suffix} "),
+        t.accent,
+        g,
+    );
     f.render_widget(Clear, rect);
     let inner = block.inner(rect);
     f.render_widget(block, rect);

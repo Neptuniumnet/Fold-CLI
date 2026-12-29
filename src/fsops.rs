@@ -9,9 +9,10 @@
 //!   * Every failure is returned as a readable message, never swallowed.
 
 use crate::dir::sanitize;
-use std::ffi::OsStr;
+use std::ffi::{CString, OsStr};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -71,6 +72,30 @@ pub fn display_name(path: &Path) -> String {
 fn exists(path: &Path) -> bool {
     // symlink_metadata does not follow links, so a broken link still "exists".
     fs::symlink_metadata(path).is_ok()
+}
+
+/// Atomically rename without replacing an entry created since the plan was
+/// displayed. Linux provides this through renameat2(RENAME_NOREPLACE).
+fn rename_noreplace(src: &Path, dst: &Path) -> io::Result<()> {
+    let src = CString::new(src.as_os_str().as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "source path contains NUL"))?;
+    let dst = CString::new(dst.as_os_str().as_bytes()).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidInput, "destination path contains NUL")
+    })?;
+    let result = unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            src.as_ptr(),
+            libc::AT_FDCWD,
+            dst.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 /// Work out what pasting `sources` into `dest_dir` would do, without doing it.
@@ -206,8 +231,23 @@ pub fn copy_path(src: &Path, dst: &Path) -> io::Result<()> {
         // Set permissions last so read-only folders can still be filled.
         fs::set_permissions(dst, meta.permissions()).map_err(|e| ctx(dst, e))
     } else if kind.is_file() {
-        // fs::copy keeps the permission bits.
-        fs::copy(src, dst).map(|_| ()).map_err(|e| ctx(src, e))
+        // create_new prevents a destination that appeared after planning from
+        // being overwritten. Clean up a partial file if the copy fails.
+        let mut output = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dst)
+            .map_err(|e| ctx(dst, e))?;
+        let copied = fs::File::open(src)
+            .and_then(|mut input| io::copy(&mut input, &mut output).map(|_| ()))
+            .and_then(|()| output.set_permissions(meta.permissions()))
+            .and_then(|()| output.flush());
+        if let Err(error) = copied {
+            drop(output);
+            let _ = fs::remove_file(dst);
+            return Err(ctx(src, error));
+        }
+        Ok(())
     } else {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -221,7 +261,7 @@ pub fn copy_path(src: &Path, dst: &Path) -> io::Result<()> {
 
 /// Move by renaming; across filesystems fall back to copy-then-delete.
 pub fn move_path(src: &Path, dst: &Path) -> io::Result<()> {
-    match fs::rename(src, dst) {
+    match rename_noreplace(src, dst) {
         Ok(()) => Ok(()),
         Err(e) if e.raw_os_error() == Some(EXDEV) => {
             if let Err(e) = copy_path(src, dst) {
@@ -271,7 +311,7 @@ pub fn rename_path(src: &Path, new_name: &str) -> Result<PathBuf, String> {
     if exists(&dst) {
         return Err(format!("'{new_name}' already exists here"));
     }
-    fs::rename(src, &dst).map_err(|e| e.to_string())?;
+    rename_noreplace(src, &dst).map_err(|e| e.to_string())?;
     Ok(dst)
 }
 

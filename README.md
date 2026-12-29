@@ -15,7 +15,7 @@ A keyboard-first terminal file manager built for speed, simplicity, and efficien
 
 <img src="https://img.shields.io/badge/interface-cli-262622?style=for-the-badge&logo=gnometerminal&logoColor=262622&logoSize=auto&color=e2e2d3" />
 <img src="https://img.shields.io/badge/platform-linux-262622?style=for-the-badge&logo=linux&logoColor=262622&logoSize=auto&color=e2e2d3" />
-<img src="https://img.shields.io/badge/version-0.1.1-262622?style=for-the-badge&logo=github&logoColor=262622&logoSize=auto&color=e2e2d3" />
+<img src="https://img.shields.io/badge/version-0.1.2-262622?style=for-the-badge&logo=github&logoColor=262622&logoSize=auto&color=e2e2d3" />
 <img src="https://img.shields.io/badge/built_with-rust-262622?style=for-the-badge&logo=rust&logoColor=262622&logoSize=auto&color=e2e2d3" />
 
 </div>
@@ -40,6 +40,7 @@ file management experience. The UI is inspired by the
 - **Clipboard paths** — copy selected paths (`y`) or the current folder path (`Y`).
 - **Themes** — Catppuccin Mocha, Osaka Jane, One Dark, Gruvbox, Matugen / System, Spotify, Tokyo Night, Rose Pine, and Dracula.
 - **Image previews** — full-resolution images in Kitty, and a built-in Braille preview in other terminals.
+- **Archive support** — open ZIP, TAR, and common compressed archives in Ark to inspect or extract them.
 - **Optional icons** — with readable ASCII fallbacks.
 - **Matugen integration** — derive a Material You palette from a wallpaper with `--matugen`.
 
@@ -80,8 +81,24 @@ step-by-step guide and runtime dependencies.
 
 ### Arch Linux
 
-An AUR package recipe is included in [`AUR/`](AUR/README.md). It targets the `v0.1.1` tag and installs
+An AUR package recipe is included in [`AUR/`](AUR/README.md). It targets the `v0.1.2` tag and installs
 the `foldcli` binary, documentation, and GPL-3 license.
+
+### NixOS
+
+With flakes enabled, run FOLD directly from this repository:
+
+```sh
+nix run . -- --path ~/Documents
+```
+
+Or install it to your user profile:
+
+```sh
+nix profile install .
+```
+
+The flake package includes Ark for opening archives and `xdg-utils` for opening other files.
 
 ## Usage
 
@@ -150,12 +167,14 @@ Settings are saved under `$XDG_CONFIG_HOME/fold/settings.json` (or `~/.config/fo
 Bookmarks are saved alongside them in `bookmarks.json`.
 
 Path copying uses `wl-copy`, `xclip`, or `xsel` (whichever is installed). Opening files uses
-`xdg-open`, so `xdg-utils` should be installed.
+`xdg-open`, so `xdg-utils` should be installed. ZIP and TAR archives open in Ark; set
+`FOLD_ARCHIVER` to choose another archive viewer.
 
 ## Documentation
 
 - [Build and install from source](CreatefromSource.md)
 - [AUR packaging guide](AUR/README.md)
+- [Changelog](CHANGELOG.md)
 - [Version history](Updates)
 
 ## License

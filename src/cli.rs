@@ -22,6 +22,7 @@ ENVIRONMENT:
     FOLD_THEME       Same as --theme (the flag wins if both are set)
     MATUGEN          Optional executable used by --matugen (default: matugen)
     FOLD_OPENER      Program used to open files (default: xdg-open)
+    FOLD_ARCHIVER    Program used to open archives (default: ark)
     FOLD_COLORS      truecolor | 256   (override colour-depth detection)
     FOLD_ASCII       1 = plain ASCII instead of box-drawing characters
 

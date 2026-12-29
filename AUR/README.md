@@ -1,9 +1,9 @@
 # foldcli AUR package: first upload guide
 
 These files prepare the Arch Linux package recipe. Nothing here has been
-uploaded. The recipe targets version `0.1.1` and downloads the `v0.1.1` Git tag.
+uploaded. The recipe targets version `0.1.2` and downloads the `v0.1.2` Git tag.
 The package includes the GPL-3 license. Publish the project files and the
-matching `v0.1.1` tag before building/uploading.
+matching `v0.1.2` tag before building/uploading.
 
 ## 1. Publish the upstream release
 
@@ -11,8 +11,8 @@ Commit and push the project to GitHub, then create and push the release tag
 that matches `pkgver` in `PKGBUILD`:
 
 ```sh
-git tag v0.1.1
-git push origin v0.1.1
+git tag v0.1.2
+git push origin v0.1.2
 ```
 
 If the version is already tagged, don't recreate it. Confirm the tag points to
@@ -63,7 +63,7 @@ git clone ssh://aur@aur.archlinux.org/foldcli.git foldcli-aur
 cp AUR/PKGBUILD AUR/.SRCINFO foldcli-aur/
 cd foldcli-aur
 git add PKGBUILD .SRCINFO
-git commit -m "Initial upload: foldcli 0.1.1"
+git commit -m "Initial upload: foldcli 0.1.2"
 git push
 ```
 

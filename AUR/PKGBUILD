@@ -1,14 +1,14 @@
 # Maintainer: space.ixc
 pkgname=foldcli
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc='Keyboard-first terminal file manager'
 arch=('x86_64' 'aarch64')
-url='https://github.com/Neptunium-Laboratory/Fold-CLI'
+url='https://github.com/Neptuniumnet/Fold-CLI'
 license=('GPL3')
-depends=('gcc-libs' 'xdg-utils')
+depends=('gcc-libs' 'xdg-utils' 'ark')
 makedepends=('rust')
-source=("git+https://github.com/Neptunium-Laboratory/Fold-CLI.git#tag=v${pkgver}")
+source=("git+https://github.com/Neptuniumnet/Fold-CLI.git#tag=v${pkgver}")
 sha256sums=('SKIP')
 
 prepare() {

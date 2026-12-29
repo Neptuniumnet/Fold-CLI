@@ -11,10 +11,11 @@ use crate::theme::Theme;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::collections::HashSet;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 static UNDO_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -29,6 +30,7 @@ pub enum Level {
 pub struct Status {
     pub text: String,
     pub level: Level,
+    pub created: Instant,
 }
 
 /// A single-line text box with an editable cursor.
@@ -149,6 +151,7 @@ pub enum Mode {
         query: String,
         matches: Vec<ContentMatch>,
         selected: usize,
+        truncated: bool,
     },
     TextViewer {
         title: String,
@@ -291,7 +294,7 @@ fn path_exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-fn search_contents(root: &Path, query: &str, show_hidden: bool) -> Vec<ContentMatch> {
+fn search_contents(root: &Path, query: &str, show_hidden: bool) -> (Vec<ContentMatch>, bool) {
     const MAX_RESULTS: usize = 250;
     const MAX_FILES: usize = 20_000;
     const MAX_FILE_SIZE: u64 = 2 * 1024 * 1024;
@@ -323,7 +326,7 @@ fn search_contents(root: &Path, query: &str, show_hidden: bool) -> Vec<ContentMa
             }
             scanned += 1;
             if scanned > MAX_FILES {
-                return matches;
+                return (matches, true);
             }
             if !kind.is_file() {
                 continue;
@@ -337,9 +340,9 @@ fn search_contents(root: &Path, query: &str, show_hidden: bool) -> Vec<ContentMa
             }
             total_bytes = total_bytes.saturating_add(size);
             if total_bytes > MAX_TOTAL_BYTES {
-                return matches;
+                return (matches, true);
             }
-            let Ok(text) = fs::read_to_string(&path) else {
+            let Ok(text) = read_limited_text(&path, MAX_FILE_SIZE) else {
                 continue;
             };
             for (index, line) in text.lines().enumerate() {
@@ -350,13 +353,13 @@ fn search_contents(root: &Path, query: &str, show_hidden: bool) -> Vec<ContentMa
                         text: line.to_string(),
                     });
                     if matches.len() >= MAX_RESULTS {
-                        return matches;
+                        return (matches, true);
                     }
                 }
             }
         }
     }
-    matches
+    (matches, false)
 }
 
 fn copy_to_system_clipboard(text: &str) -> Result<(), String> {
@@ -473,13 +476,40 @@ fn is_text_file(path: &Path) -> bool {
         return true;
     }
     if path.extension().is_none() {
-        if let Ok(bytes) = fs::read(path) {
-            return bytes.len() <= 4 * 1024 * 1024
-                && std::str::from_utf8(&bytes).is_ok()
-                && !bytes.contains(&0);
+        if fs::metadata(path)
+            .map(|metadata| metadata.len() > 4 * 1024 * 1024)
+            .unwrap_or(true)
+        {
+            return false;
+        }
+        if let Ok(text) = read_limited_text(path, 4 * 1024 * 1024) {
+            return !text.contains('\0');
         }
     }
     false
+}
+
+fn read_preview_text(path: &Path) -> std::io::Result<String> {
+    const MAX_PREVIEW_BYTES: usize = 8 * 1024 * 1024;
+    read_limited_text(path, MAX_PREVIEW_BYTES as u64)
+}
+
+fn read_limited_text(path: &Path, max_bytes: u64) -> std::io::Result<String> {
+    let file = fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "file is larger than the {} MiB read limit",
+                max_bytes / (1024 * 1024)
+            ),
+        ));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
 }
 
 fn is_image_file(path: &Path) -> bool {
@@ -491,6 +521,19 @@ fn is_image_file(path: &Path) -> bool {
             .as_str(),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff"
     )
+}
+
+fn is_archive_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    [
+        ".zip", ".7z", ".rar", ".tar", ".tgz", ".tbz", ".tbz2", ".txz", ".tlz", ".tzst", ".gz",
+        ".bz2", ".xz", ".zst",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
 }
 
 impl App {
@@ -536,19 +579,36 @@ impl App {
         self.status = Some(Status {
             text: text.into(),
             level: Level::Info,
+            created: Instant::now(),
         });
     }
     pub fn warn(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
             text: text.into(),
             level: Level::Warn,
+            created: Instant::now(),
         });
     }
     pub fn error(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
             text: text.into(),
             level: Level::Error,
+            created: Instant::now(),
         });
+    }
+
+    /// Clear short-lived status notifications after five seconds.
+    pub fn expire_status(&mut self) -> bool {
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.created.elapsed() >= Duration::from_secs(5))
+        {
+            self.status = None;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn current_entry(&self) -> Option<&Entry> {
@@ -707,7 +767,7 @@ impl App {
             self.error(format!("'{}' is a broken symbolic link", entry.display));
         } else if !dirs_only {
             if is_text_file(&entry.path) {
-                match fs::read_to_string(&entry.path) {
+                match read_preview_text(&entry.path) {
                     Ok(text) => {
                         self.mode = Mode::TextViewer {
                             title: entry.display.clone(),
@@ -734,13 +794,28 @@ impl App {
     }
 
     /// Hand a file to the system's default application (`xdg-open`, or the
-    /// program named in `FOLD_OPENER`). FOLD doesn't wait for it.
+    /// program named in `FOLD_OPENER`). Archives go to Ark (or `FOLD_ARCHIVER`).
+    /// FOLD doesn't wait for the application.
     fn open_file(&mut self, entry: &Entry) {
-        let opener = std::env::var("FOLD_OPENER")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "xdg-open".to_string());
-        let spawned = Command::new(&opener)
+        let archive = is_archive_file(&entry.path);
+        let (program, action) = if archive {
+            (
+                std::env::var("FOLD_ARCHIVER")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "ark".to_string()),
+                "in Ark",
+            )
+        } else {
+            (
+                std::env::var("FOLD_OPENER")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "xdg-open".to_string()),
+                "with the system app",
+            )
+        };
+        let spawned = Command::new(&program)
             .arg(&entry.path)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -752,9 +827,9 @@ impl App {
                 std::thread::spawn(move || {
                     let _ = child.wait();
                 });
-                self.info(format!("Opening {}…", entry.display));
+                self.info(format!("Opening {} {action}…", entry.display));
             }
-            Err(e) => self.error(format!("Could not run '{opener}': {e}")),
+            Err(e) => self.error(format!("Could not run '{program}': {e}")),
         }
     }
 
@@ -824,7 +899,8 @@ impl App {
                 query,
                 matches,
                 selected,
-            } => self.on_search_results(key, query, matches, selected),
+                truncated,
+            } => self.on_search_results(key, query, matches, selected, truncated),
             Mode::Message { .. } | Mode::Help => {} // any key closes it
         }
     }
@@ -890,11 +966,15 @@ impl App {
     }
 
     fn run_content_search(&mut self, query: String) {
-        let matches = search_contents(&self.cwd, &query, self.show_hidden);
+        let (matches, truncated) = search_contents(&self.cwd, &query, self.show_hidden);
+        if truncated {
+            self.warn("Search stopped at its safety limit; results may be incomplete");
+        }
         self.mode = Mode::SearchResults {
             query,
             matches,
             selected: 0,
+            truncated,
         };
     }
 
@@ -904,6 +984,7 @@ impl App {
         query: String,
         matches: Vec<ContentMatch>,
         mut selected: usize,
+        truncated: bool,
     ) {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => return,
@@ -913,7 +994,7 @@ impl App {
             }
             KeyCode::Enter if !matches.is_empty() => {
                 let found = &matches[selected];
-                match fs::read_to_string(&found.path) {
+                match read_preview_text(&found.path) {
                     Ok(text) => {
                         self.mode = Mode::TextViewer {
                             title: found.path.file_name().map_or_else(
@@ -934,6 +1015,7 @@ impl App {
             query,
             matches,
             selected,
+            truncated,
         };
     }
 

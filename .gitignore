@@ -1,5 +1,6 @@
 # Build output
 /target/
+/result
 **/*.rs.bk
 
 # Local agent/tooling metadata

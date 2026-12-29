@@ -41,8 +41,8 @@ fn main() -> ExitCode {
     }
 }
 
-/// Plain ASCII when the locale isn't UTF-8 or the terminal is the bare Linux
-/// console, or when the user asks for it with FOLD_ASCII=1.
+/// Use the Unicode UI on modern terminals. Fall back for the bare Linux
+/// console / dumb terminals, or when the user asks with FOLD_ASCII=1.
 fn detect_unicode() -> bool {
     if let Ok(v) = std::env::var("FOLD_ASCII") {
         if !v.is_empty() && v != "0" {
@@ -55,13 +55,7 @@ fn detect_unicode() -> bool {
     {
         return false;
     }
-    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .filter_map(|k| std::env::var(k).ok())
-        .find(|v| !v.is_empty())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    locale.contains("utf-8") || locale.contains("utf8")
+    true
 }
 
 fn run() -> Result<(), String> {
@@ -174,6 +168,9 @@ fn event_loop(
                 Event::Resize(..) => dirty = true,
                 _ => {}
             }
+        }
+        if app.expire_status() {
+            dirty = true;
         }
     }
     if kitty_image_visible {

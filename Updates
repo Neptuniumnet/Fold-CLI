@@ -1,3 +1,10 @@
+FOLD CLI 0.1.2
+- Added a Nix flake package for x86_64 and aarch64 Linux, with Ark and xdg-utils on PATH.
+- Archive files open directly in Ark for browsing and extraction.
+- Improved Unicode box drawing on NixOS and added visible timed notifications.
+- Made file previews bounded and paste/rename operations refuse destination races.
+- Marked content search results when a safety limit stops the scan.
+
 FOLD CLI 0.1.1
 - Added saved settings, compact theme picker, and optional file icons.
 - Added Spotify, Tokyo Night, Rose Pine, and Dracula palettes.
